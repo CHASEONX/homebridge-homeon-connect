@@ -1,0 +1,67 @@
+{
+  "pluginAlias": "HomeOnConnect",
+  "pluginType": "platform",
+  "singular": true,
+  "headerDisplay": "Local access for HomeOn. Set the private address of this bridge. Run homeon-pair in a private terminal to link the owner. Service credentials belong in the host environment.",
+  "schema": {
+    "type": "object",
+    "required": [
+      "address"
+    ],
+    "properties": {
+      "name": {
+        "type": "string",
+        "title": "Residence name",
+        "default": "My home"
+      },
+      "address": {
+        "type": "string",
+        "title": "Bridge LAN IPv4 address",
+        "required": true
+      },
+      "port": {
+        "type": "integer",
+        "title": "HomeOn port",
+        "minimum": 1024,
+        "maximum": 65535,
+        "default": 48931
+      },
+      "useUI": {
+        "type": "boolean",
+        "title": "Read compatible local Homebridge UI services",
+        "default": false
+      },
+      "uiPort": {
+        "type": "integer",
+        "title": "Loopback Homebridge UI port",
+        "default": 8581
+      },
+      "sensibo": {
+        "type": "array",
+        "title": "Optional Sensibo units (Celsius)",
+        "items": {
+          "type": "object",
+          "required": [
+            "pod",
+            "name",
+            "room"
+          ],
+          "properties": {
+            "pod": {
+              "type": "string",
+              "title": "Pod ID"
+            },
+            "name": {
+              "type": "string",
+              "title": "Name"
+            },
+            "room": {
+              "type": "string",
+              "title": "Room"
+            }
+          }
+        }
+      }
+    }
+  }
+}
