@@ -42,10 +42,10 @@ After saving, restart your test bridge. In a private terminal on the host, run t
 homeon-pair /path/to/homebridge/storage
 ```
 
-1. On your own device choose **Set up my residence → Homebridge only** or **Settings → Link HomeOn Connect** in a mixed home. Scan the owner code or paste the entire line beginning with HO1. This code grants management access. Never send it to guests. Only one phone manages a bridge. Claiming a new owner code replaces the old manager. Existing guest grants remain until revoked.
+1. On your own device choose **Set up my residence → Homebridge only** or **Settings → Link HomeOn Connect** in a mixed home. Scan the owner code or paste the entire line beginning with HO1. This code grants management access. Never send it to guests. Only one phone manages a bridge. Claiming a new owner code replaces the old manager. Approved guest grants remain until revoked. New owner pairing cancels pending invitations and approval requests.
 2. In **Settings → Invitations and guests**, select **Invite a guest**. Start with one read-only device. Set the access period and share the invitation privately. Both kinds of codes expire after 15 minutes. Guest invitations expire on bridge restart too.
 3. The guest chooses **Join as a guest** on the same network. Close the invitation and match the six digits on both devices before approval. Verify control, pause and revocation. A scheduled guest must wait until the start time. No guest can add another guest.
-4. Revoke unwanted guests on the manager phone. Removing a home locally only deletes that phone’s local link. Re-pair if the host address or pinned certificate changes.
+4. Revoke unused invitations, pending requests or unwanted guests on the manager phone. Removing a home locally only deletes that phone’s local link. Re-pair if the host address or pinned certificate changes.
 
 ## Security and operation
 
