@@ -6,7 +6,7 @@ const {createHash} = require('node:crypto');
 const mappings = {
   Lightbulb: {kind:'light', fields:{power:'On', brightness:'Brightness'}},
   Thermostat: {kind:'climate', fields:{target:'TargetTemperature',temperature:'CurrentTemperature',mode:'TargetHeatingCoolingState'}},
-  HeaterCooler: {kind:'climate', fields:{power:'Active',temperature:'CurrentTemperature',target:'CoolingThresholdTemperature'}},
+  HeaterCooler: {kind:'climate', fields:{power:'Active',temperature:'CurrentTemperature',cool:'CoolingThresholdTemperature',heat:'HeatingThresholdTemperature',acMode:'TargetHeaterCoolerState'}},
   TemperatureSensor: {kind:'sensor',fields:{temperature:'CurrentTemperature'}},
   HumiditySensor: {kind:'sensor',fields:{humidity:'CurrentRelativeHumidity'}}
 };
@@ -20,7 +20,7 @@ const post = (value,method='POST') => ({method,headers:{'Content-Type':'applicat
 function normalize(service,room) {
   const match=mappings[service.type];
   if (!match || !Object.hasOwn(mappings,service.type) || !service.uniqueId || !Array.isArray(service.serviceCharacteristics)) return;
-  const values={}, controls=[], actions={};
+  const values={}, controls=[], actions={}, options={};
   for(const [field,characteristic] of Object.entries(match.fields)) {
     const c=service.serviceCharacteristics.find(c=>c.type===characteristic);
     if(!c || (c.status && c.status!==0) || !['boolean','number'].includes(typeof c.value)) continue;
@@ -28,18 +28,26 @@ function normalize(service,room) {
     if(!Number.isFinite(val)) continue;
     values[field]=val;
     if(!['temperature','humidity'].includes(field) && c.canWrite && c.perms?.includes('pw')){
+      const bounds = {power:[0,1],brightness:[0,100],mode:[0,3],acMode:[0,2]}[field] || [16,30];
+      const allowed = [];
+      for(let value=bounds[0]; value<=bounds[1]; value++) {
+        if(c.minValue!=null && value<c.minValue || c.maxValue!=null && value>c.maxValue) continue;
+        if(c.minStep>0 && Math.abs((value-(c.minValue??0))/c.minStep-Math.round((value-(c.minValue??0))/c.minStep))>1e-6) continue;
+        if(c.validValues?.length && !c.validValues.includes(value)) continue;
+        allowed.push(value);
+      }
+      if(!allowed.length) continue;
+      options[field]=allowed;
       controls.push(field);
       actions[field]=value=>{
-        if ((c.minValue!=null && value<c.minValue) || (c.maxValue!=null && value>c.maxValue) ||
-            (c.minStep>0 && Math.abs((value-(c.minValue??0))/c.minStep-Math.round((value-(c.minValue??0))/c.minStep))>1e-6)
-            || (c.validValues?.length && !c.validValues.includes(value))) throw Error('Invalid value');
+        if (!allowed.includes(value)) throw Error('Invalid value');
         return {characteristicType:characteristic, value:characteristic==='On'?Boolean(value):value};
       };
     }
   }
   if(!Object.keys(values).length) return;
   const id='hb-'+createHash('sha256').update(JSON.stringify([service.uniqueId,service.type,service.accessoryInformation?.['Serial Number']])).digest('hex');
-  return {row:{id,name:service.serviceName||service.name||service.type,room:room||'Homebridge',kind:match.kind,values,controls}, actions};
+  return {row:{id,name:service.serviceName||service.name||service.type,room:room||'Homebridge',kind:match.kind,values,controls,options}, actions};
 }
 
 function devices(config) {
@@ -47,7 +55,7 @@ function devices(config) {
   if(!Number.isInteger(port)||port<1||port>65535) throw Error('Invalid UI port');
   const root='http://127.0.0.1:'+port+'/api/';
   let token, expires=0;
-  async function ui(path,options={}) {
+  async function ui(path,options={},authorize) {
     if(!token || expires<Date.now()){
       if(!process.env.HOMEON_UI_USER || !process.env.HOMEON_UI_PASSWORD) throw Error('UI login unavailable');
       const auth=await json(root+'auth/login', post({username:process.env.HOMEON_UI_USER,password:process.env.HOMEON_UI_PASSWORD}));
@@ -55,6 +63,7 @@ function devices(config) {
       token=auth.access_token;
       expires=Date.now()+300000;
     }
+    authorize?.();
     try{return await json(root+path,{...options,headers:{...options.headers,Authorization:'Bearer '+token}})}
     catch(error){token=null;throw error}
   }
@@ -62,6 +71,7 @@ function devices(config) {
     if(!/^[\w-]{1,80}$/.test(p.pod)) throw Error('Invalid pod');
     return {...p,id:'ac-'+createHash('sha256').update(p.pod).digest('hex')};
   });
+  if (new Set(pods.map(p=>p.id)).size !== pods.length) throw Error('Duplicate pod ID');
   function api(p,path){
     const key=process.env.HOMEON_SENSIBO_KEY;
     if(!key) throw Error('No Sensibo key');
@@ -101,7 +111,7 @@ function devices(config) {
         const res=await json(api(d.pod,'/acStates/'+property),post({newValue:field==='power'?!!value:value},'PATCH'));
         if(res.status!=='success') throw Error('Not confirmed');
       } else {
-        await ui('accessories/'+encodeURIComponent(d.uid),post(d.actions[field](value),'PUT'));
+        await ui('accessories/'+encodeURIComponent(d.uid),post(d.actions[field](value),'PUT'),authorize);
       }
     }
   };
