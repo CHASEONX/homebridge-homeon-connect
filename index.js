@@ -16,7 +16,7 @@ function save(file,data){
   fs.writeFileSync(tmp,JSON.stringify(data),{mode:0o600,flag:'wx'});
   fs.renameSync(tmp,file);
 }
-const limits={power:[0,1],brightness:[0,100],target:[16,30],mode:[0,3]};
+const limits={power:[0,1],brightness:[0,100],target:[16,30],mode:[0,3],acMode:[0,2],heat:[16,30],cool:[16,30]};
 function controller(dir,source,house,now=Date.now){
   const file=path.join(dir,'grants.json');
   let state=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{guests:[]};
@@ -27,7 +27,7 @@ function controller(dir,source,house,now=Date.now){
     const {name,start=0,end=0,grants}=body;
     demand(typeof name==='string'&&name.trim().length>0&&name.length<=60);
     demand(Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&start>=0&&(end===0||end>Math.max(now(),start)));
-    demand(grants && typeof grants==='object' && !Array.isArray(grants));
+    demand(grants && typeof grants==='object' && !Array.isArray(grants) && Object.keys(grants).length);
     for(const [id,grant] of Object.entries(grants)){
       demand(/^[a-z0-9-]{1,90}$/.test(id)&&Array.isArray(grant)&&grant.every(v=>Object.hasOwn(limits,v)));
     }
@@ -46,7 +46,8 @@ function controller(dir,source,house,now=Date.now){
         const ticket=JSON.parse(fs.readFileSync(setup,'utf8'));
         if(ticket.hash===who && ticket.expires>now()){
           fs.unlinkSync(setup);
-          commit({...state,owner:key});
+          commit({owner:key,guests:state.guests.filter(g=>g.approved)});
+          invites.clear();
           return {role:'owner',house};
         }
       }
@@ -54,7 +55,7 @@ function controller(dir,source,house,now=Date.now){
       demand(invite && invite.until>now());
       invites.delete(who);
       const digits=String(crypto.randomInt(100000,1000000));
-      const guest={...invite.rule,id:crypto.randomUUID(),key,digits,until:invite.until,approved:false,paused:false};
+      const guest={...invite.rule,id:invite.id,key,digits,until:invite.until,approved:false,paused:false};
       commit({...state,guests:[...state.guests.filter(g=>g.approved || g.until>now()),guest]});
       return {role:'guest',digits,house};
     }
@@ -81,14 +82,25 @@ function controller(dir,source,house,now=Date.now){
       return {ok:true};
     }
     demand(owner);
-    if(op==='roster')return {guests:state.guests.filter(g=>g.approved||g.until>now()).map(({key,...rest})=>rest)};
+    if(op==='roster'){
+      const guests=state.guests.filter(g=>g.approved||g.until>now()).map(({key,...rest})=>rest);
+      for(const invite of invites.values()){
+        if(invite.until>now())guests.push({...invite.rule,id:invite.id,pendingInvite:true,approved:false,paused:false});
+      }
+      return {guests};
+    }
     if(op==='invite'){
       const rule=policy(body);
       for(const [k,v] of invites)if(v.until<=now())invites.delete(k);
       demand(invites.size<100);
       const code=token();
-      invites.set(hash(code),{rule,until:now()+900000});
+      invites.set(hash(code),{rule,id:crypto.randomUUID(),until:now()+900000});
       return {code};
+    }
+    if(op==='revoke'){
+      for(const [key,invite] of invites){
+        if(invite.id===id){invites.delete(key);return {ok:true}}
+      }
     }
     const g=state.guests.find(g=>g.id===id);
     demand(g);
