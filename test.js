@@ -97,3 +97,35 @@ test('loopback Homebridge adapter filters hazardous services and verifies writes
   await src.write(id,'power',1,()=>{});
   assert.deepEqual(calls,[['/api/accessories/L1',{characteristicType:'On',value:true}]]);
 });
+
+test('manager can revoke a single invitation before a phone has claimed it',async t=>{
+  const root=dir(t);
+  const app=controller(root,{},'House');
+  const ticket=make(),owner=make();
+  save(path.join(root,'pair.json'),{hash:crypto.createHash('sha256').update(ticket).digest('hex'),expires:Date.now()+50000});
+  await app({op:'claim',key:owner},ticket);
+  const rule={op:'invite',name:'Visitor',grants:{light:['power']}};
+  const abandoned=await app(rule,owner);
+  const second=await app(rule,owner);
+  const roster=await app({op:'roster'},owner);
+  assert.equal(roster.guests.length,2);
+  assert.ok(roster.guests[0].pendingInvite);
+  assert.ok(!JSON.stringify(roster).includes(abandoned.code));
+  const id=roster.guests[0].id;
+  await app({op:'revoke',id},owner);
+  await assert.rejects(app({op:'claim',key:make()},abandoned.code));
+  assert.equal((await app({op:'claim',key:make()},second.code)).role,'guest');
+});
+
+test('separate heater and cooler controls constrain writes to device limits',()=>{
+  const unit=normalize({type:'HeaterCooler',uniqueId:'heater',serviceCharacteristics:[
+    {type:'CoolingThresholdTemperature',value:23,perms:['pw'],canWrite:true,minValue:18,maxValue:28,minStep:2},
+    {type:'HeatingThresholdTemperature',value:22,perms:['pr']},
+    {type:'TargetHeaterCoolerState',value:2,perms:['pw'],canWrite:true,validValues:[1,2]}
+  ]});
+  assert.deepEqual(unit.row.controls,['cool','acMode']);
+  assert.deepEqual(unit.row.options.cool,[18,20,22,24,26,28]);
+  assert.throws(()=>unit.actions.cool(23));
+  assert.throws(()=>unit.actions.acMode(0));
+  assert.equal(unit.actions.cool(24).characteristicType,'CoolingThresholdTemperature');
+});
