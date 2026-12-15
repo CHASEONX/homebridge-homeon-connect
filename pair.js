@@ -10,7 +10,6 @@ const {address,port,pin}=JSON.parse(fs.readFileSync(path.join(dir,'endpoint.json
 const code=crypto.randomBytes(32).toString('hex');
 save(path.join(dir,'pair.json'),{hash:crypto.createHash('sha256').update(code).digest('hex'),expires:Date.now()+900000});
 const invite=['HO1',address,port,pin,code,'owner'].join('|');
-console.log('Owner access. Keep private. Expires in 15 minutes. Claiming replaces the previous manager.');
+console.log('Owner access. Keep private. Expires in 15 minutes. Claiming replaces the previous manager and disconnects all linked dashboards.');
 console.log(invite);
 try{require('qrcode-terminal').generate(invite,{small:true})}catch{}
-

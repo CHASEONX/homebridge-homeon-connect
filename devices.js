@@ -3,8 +3,9 @@
 // The app only sees these normalized values. Never forward raw UI responses,
 // credentials, or administrator-supplied URLs to the phone.
 const {createHash} = require('node:crypto');
+const colorLimits = {hue:[0,360], saturation:[0,100], colorTemperature:[1,1000]};
 const mappings = {
-  Lightbulb: {kind:'light', fields:{power:'On', brightness:'Brightness'}},
+  Lightbulb: {kind:'light', fields:{power:'On', brightness:'Brightness', hue:'Hue', saturation:'Saturation', colorTemperature:'ColorTemperature'}},
   Thermostat: {kind:'climate', fields:{target:'TargetTemperature',temperature:'CurrentTemperature',mode:'TargetHeatingCoolingState'}},
   HeaterCooler: {kind:'climate', fields:{power:'Active',temperature:'CurrentTemperature',cool:'CoolingThresholdTemperature',heat:'HeatingThresholdTemperature',acMode:'TargetHeaterCoolerState'}},
   TemperatureSensor: {kind:'sensor',fields:{temperature:'CurrentTemperature'}},
@@ -21,14 +22,20 @@ function normalize(service,room) {
   const match=mappings[service.type];
   if (!match || !Object.hasOwn(mappings,service.type) || !service.uniqueId || !Array.isArray(service.serviceCharacteristics)) return;
   const values={}, controls=[], actions={}, options={};
+  let failed=false;
   for(const [field,characteristic] of Object.entries(match.fields)) {
     const c=service.serviceCharacteristics.find(c=>c.type===characteristic);
-    if(!c || (c.status && c.status!==0) || !['boolean','number'].includes(typeof c.value)) continue;
+    if(!c) continue;
+    if(c.status && c.status!==0){failed=true;continue}
+    if(!['boolean','number'].includes(typeof c.value)) continue;
     const val=Number(c.value);
     if(!Number.isFinite(val)) continue;
     values[field]=val;
     if(!['temperature','humidity'].includes(field) && c.canWrite && c.perms?.includes('pw')){
-      const bounds = {power:[0,1],brightness:[0,100],mode:[0,3],acMode:[0,2]}[field] || [16,30];
+      // Don't guess a white range when the bridge doesn't supply one.
+      if(field==='colorTemperature' && !c.validValues?.length &&
+          !(Number.isFinite(c.minValue) && Number.isFinite(c.maxValue) && c.minValue>0)) continue;
+      const bounds = colorLimits[field] || {power:[0,1],brightness:[0,100],mode:[0,3],acMode:[0,2]}[field] || [16,30];
       const allowed = [];
       for(let value=bounds[0]; value<=bounds[1]; value++) {
         if(c.minValue!=null && value<c.minValue || c.maxValue!=null && value>c.maxValue) continue;
@@ -45,9 +52,13 @@ function normalize(service,room) {
       };
     }
   }
-  if(!Object.keys(values).length) return;
+  // Keep the same service identity on a failed read, without forwarding stale values or actions.
+  const offline=!Object.keys(values).length;
+  if(offline && !failed) return;
   const id='hb-'+createHash('sha256').update(JSON.stringify([service.uniqueId,service.type,service.accessoryInformation?.['Serial Number']])).digest('hex');
-  return {row:{id,name:service.serviceName||service.name||service.type,room:room||'Homebridge',kind:match.kind,values,controls,options}, actions};
+  const row={id,name:service.serviceName||service.name||service.type,room:room||'Homebridge',kind:match.kind,values,controls,options};
+  if(offline) row.offline=true;
+  return {row,actions};
 }
 
 function devices(config) {
@@ -90,13 +101,17 @@ function devices(config) {
       } catch {errs.push('Check the local Homebridge UI connection.')}
     }
     for(const p of pods){
+      const device={id:p.id,room:p.room||'Climate',name:p.name||'Air conditioner',kind:'climate'};
       try{
         const s=(await json(api(p,'/acStates')+'&limit=1')).result[0].acState;
         if(typeof s.on!=='boolean') throw Error();
         const values={power:Number(s.on)}, controls=['power'];
         if(s.temperatureUnit==='C' && Number.isFinite(s.targetTemperature)){values.target=s.targetTemperature; controls.push('target')}
-        results.push({pod:p,row:{id:p.id,room:p.room||'Climate',name:p.name||'Air conditioner',kind:'climate',values,controls}});
-      }catch{errs.push('A Sensibo device is unavailable.')}
+        results.push({pod:p,row:{...device,values,controls}});
+      }catch{
+        results.push({pod:p,row:{...device,offline:true,values:{},controls:[]}});
+        errs.push(device.name+' is unavailable.');
+      }
     }
     return {results,errs};
   }
@@ -116,4 +131,4 @@ function devices(config) {
     }
   };
 }
-module.exports={devices,normalize};
+module.exports={devices,normalize,colorLimits};

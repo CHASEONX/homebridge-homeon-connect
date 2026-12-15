@@ -1,7 +1,7 @@
 {
   "name": "homebridge-homeon-connect",
-  "version": "0.1.0",
-  "description": "Local HomeOn guest permissions and device control for a Homebridge host",
+  "version": "0.2.2",
+  "description": "Local HomeOn profile sync, guest permissions and device control for Homebridge",
   "main": "index.js",
   "bin": {
     "homeon-pair": "pair.js"
